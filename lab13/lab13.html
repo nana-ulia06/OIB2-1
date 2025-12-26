@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>lab13</title>
+</head>
+<body>
+    <script>
+        function generateRandomNumbers(count) {
+            const randomNumbers = [];
+            for (let i=0;i<count;i++) {
+                randomNumbers.push(Math.floor(Math.random()*100));
+            }
+            console.log("Случаные числа: ", randomNumbers);
+        }
+
+        async function hashSHA512(message) {
+            const encoder = new TextEncoder();
+            const data = encoder.encode(message);
+            const hashBuffer = await crypto.subtle.digest("SHA-512", data);
+            return Array.from(new Uint8Array(hashBuffer)).map(b =>
+                b.toString(16).padStart(2, '0')).join('');
+        }
+
+        async function generateKeyPair() {
+            return await crypto.subtle.generateKey(
+                {
+                    name: "RSA-OAEP",
+                    modulusLength: 2048,
+                    publicExponent: new Uint8Array([1, 0, 1]),
+                    hash: { name: "SHA-256"},
+                },
+                true,
+                ["encrypt", "decrypt"]
+            );
+        }
+
+        async function encryptData(publicKey, data) {
+            const encoder = new TextEncoder();
+            const encrypted = await crypto.subtle.encrypt({
+                name: "RSA-OAEP",
+            },
+            publicKey,
+            encoder.encode(data)
+            );
+            return new Uint8Array(encrypted);
+        }
+
+        async function decryptData(privateKey, encryptedData) {
+            const decrypted = await crypto.subtle.decrypt({
+                name: "RSA-OAEP",
+            },
+            privateKey,
+            encryptedData
+            );
+            return new TextDecoder().decode(decrypted);
+        }
+
+        async function generateKeyPairForSigning() {
+            return await crypto.subtle.generateKey(
+                {
+                    name: "RSA-PSS",
+                    modulusLength: 2048,
+                    publicExponent: new Uint8Array([1, 0, 1]),
+                    hash: { name: "SHA-256" },
+                },
+                true,
+                ["sign", "verify"]
+            );
+        }
+
+        async function signMessage(PrivateKey, message) {
+            const encoder = new TextEncoder();
+            const signature = await crypto.subtle.sign({
+                name: "RSA-PSS",
+                saltLength: 32,
+            },
+            PrivateKey,
+            encoder.encode(message)
+            );
+            return new Uint8Array(signature);
+        }
+
+        async function verifySignature(PublicKey, message, signature) {
+            const encoder = new TextEncoder();
+            return await crypto.subtle.verify({
+                name: "RSA-PSS",
+                saltLength: 32,
+            },
+            PublicKey,
+            signature,
+            encoder.encode(message)
+            );
+        }
+
+        async function aesKeyWrapDemo() {
+            const keyFormat = 'raw';
+            const wrappingKeyAlgoIdentifier = 'AES-KW';
+            const wrappingKeyUsages = ['wrapKey', 'unwrapKey'];
+            const wrappingKeyParams = {
+                name: wrappingKeyAlgoIdentifier,
+                length: 256
+            };
+            const keyAlgoIdentifier = 'AES-GCM';
+            const keyUsages = ['encrypt'];
+            const keyParams = {
+                name: keyAlgoIdentifier,
+                length: 256
+            };
+
+            // Генерация ключа для упаковки
+            const wrappingKey = await crypto.subtle.generateKey(
+                wrappingKeyParams,
+                true,
+                wrappingKeyUsages
+            );
+            console.log("Wrapping Key:", wrappingKey);
+
+            // Генерация ключа, который будем упаковывать
+            const keyToWrap = await crypto.subtle.generateKey(
+                keyParams,
+                true,
+                keyUsages
+            );
+            console.log("Key to be Wrapped:", keyToWrap);
+
+            // Упаковка ключа
+            const wrappedKey = await crypto.subtle.wrapKey(
+                keyFormat,
+                keyToWrap,
+                wrappingKey,
+                wrappingKeyAlgoIdentifier
+            );
+            console.log("Wrapped Key:", new Uint8Array(wrappedKey));
+
+            // Распаковка ключа
+            const unwrappedKey = await crypto.subtle.unwrapKey(
+                keyFormat,
+                wrappedKey,
+                wrappingKey,
+                wrappingKeyParams,
+                keyParams,
+                true,
+                keyUsages
+            );
+            console.log("Unwrapped Key:", unwrappedKey);
+        }
+
+        (async () => {
+            generateRandomNumbers(10);
+
+            const message = "Дужик";
+            const {publicKey, privateKey} = await generateKeyPair();
+            const signKeyPair = await generateKeyPairForSigning();
+
+            const encryptedData = await encryptData(publicKey, message);
+            console.log("Зашифрованная фамилия: ", encryptedData);
+
+            const decryptedData = await decryptData(privateKey, encryptedData);
+            console.log("Расшифрованная фамилия: ", decryptedData);
+
+            const hash = await hashSHA512(message);
+            console.log("Хеш SHA-512", hash);
+
+            const signature = await signMessage(signKeyPair.privateKey, message);
+            console.log("подпись: ", Array.from(signature));
+
+            const isVerified = await verifySignature(signKeyPair.publicKey, message, signature);
+            console.log("проверка подписи: ", isVerified);
+
+            await aesKeyWrapDemo();
+        })();
+    </script>
+</body>
+</html>
